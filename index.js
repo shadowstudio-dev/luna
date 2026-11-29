@@ -4,7 +4,7 @@ const key = process.env.GEMINI_API_KEY;
 
 async function askGemini(message) {
   const url =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent";
   const response = await fetch(url, {
     method: "POST",
     headers: {
