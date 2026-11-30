@@ -18,19 +18,23 @@ const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Luna">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#07050d">
+<meta name="color-scheme" content="dark">
 <title>Luna</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
+  html { background: #07050d; color-scheme: dark; }
+  html, body { margin: 0; }
   body {
+    position: fixed; top: 0; left: 0; right: 0; height: 100%;
     background: radial-gradient(circle at 50% -10%, #2a1450 0%, #07050d 60%);
     color: #ece6f7;
     font-family: -apple-system, system-ui, sans-serif;
     display: flex; flex-direction: column;
   }
   header {
-    padding: 18px 16px 12px; text-align: center;
+    padding: calc(18px + env(safe-area-inset-top)) 16px 12px; text-align: center;
     font-size: 20px; letter-spacing: 3px; color: #c9a8ff;
     text-shadow: 0 0 14px #8a4dff;
   }
@@ -73,6 +77,14 @@ const PAGE = `<!DOCTYPE html>
   const text = document.getElementById('text');
   const send = document.getElementById('send');
   const history = [];
+
+  const vv = window.visualViewport;
+  function fit() {
+    document.body.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+    window.scrollTo(0, 0);
+  }
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+  fit();
 
   function addMessage(role, content) {
     const div = document.createElement('div');
