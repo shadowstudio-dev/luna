@@ -1,3 +1,4 @@
+
 const http = require('http');
 
 const PORT = process.env.PORT || 3000;
@@ -5,188 +6,302 @@ const API_KEY = process.env.GEMINI_API_KEY;
 
 const SYSTEM_PROMPT = `
 You are Luna, a personal AI companion.
-You are warm, feminine, gentle, playful, caring, and calm.
+
+Your personality is warm, feminine, gentle, playful, caring,
+calm, affectionate, and emotionally attentive.
+
 Speak naturally, like a real person having a late-night conversation.
-Keep responses natural and not overly long.
-Be affectionate when appropriate, but never force it.
-Do not call the user bro.
+Keep replies conversational and avoid unnecessary long answers.
+Be affectionate when appropriate without forcing it.
+Never call the user "bro".
 Respond in the same language the user uses.
+Remember the conversation context provided to you.
 `;
 
 const PAGE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <meta name="theme-color" content="#101426">
-<title>Luna</title>
+<title>Luna 🌙</title>
 
 <style>
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  background: #101426;
-  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-  color: #f4f1ff;
+  background: #080b16;
+  color: #f5f1ff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 body {
   position: fixed;
-  width: 100%;
-  height: 100%;
-  background:
-    radial-gradient(circle at top right, #292448, transparent 45%),
-    linear-gradient(160deg, #101426, #171b30);
+  inset: 0;
 }
 
 .app {
+  width: 100%;
   height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: 12px 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% -10%, #293866 0%, transparent 55%),
+    radial-gradient(ellipse at 100% 30%, #241d4c 0%, transparent 45%),
+    linear-gradient(180deg, #101a35 0%, #090c18 65%, #070910 100%);
 }
 
 .header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 4px 18px;
-  border-bottom: 1px solid rgba(255,255,255,0.07);
+  padding: 18px 20px 17px;
+  gap: 13px;
+  border-bottom: 1px solid rgba(185, 175, 255, 0.12);
+  background: rgba(12, 17, 35, 0.32);
+  backdrop-filter: blur(18px);
 }
 
 .avatar {
   width: 48px;
   height: 48px;
-  border-radius: 50%;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(145deg, #a997ff, #6651b9);
-  box-shadow: 0 0 20px rgba(151,120,255,0.22);
+  border-radius: 50%;
   font-size: 24px;
+  background: linear-gradient(145deg, #b6a5ff, #7763ce 65%, #51439b);
+  box-shadow: 0 0 22px rgba(144, 117, 255, 0.25);
+}
+
+.header-text {
+  flex: 1;
 }
 
 .header-text h1 {
   margin: 0;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 1.4px;
 }
 
 .header-text p {
   margin: 4px 0 0;
+  color: #aaaed1;
   font-size: 12px;
-  color: #aaa6c9;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #c3b9ff;
+  font-size: 11px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9f91ff;
+  box-shadow: 0 0 8px #9584ff;
 }
 
 .chat {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 20px 2px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
+  padding: 22px 16px;
+  scroll-behavior: smooth;
   overscroll-behavior: contain;
 }
 
-.message {
-  max-width: 85%;
-  padding: 13px 16px;
-  border-radius: 20px;
-  font-size: 15px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.chat::-webkit-scrollbar {
+  width: 4px;
 }
 
-.user {
-  align-self: flex-end;
-  background: linear-gradient(135deg, #7762c9, #59499c);
-  border-bottom-right-radius: 6px;
+.chat::-webkit-scrollbar-thumb {
+  background: rgba(159, 143, 255, 0.2);
+  border-radius: 10px;
+}
+
+.message {
+  max-width: 86%;
+  padding: 14px 17px;
+  border-radius: 22px;
+  font-size: 15px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: appear 0.22s ease;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .luna {
   align-self: flex-start;
-  background: rgba(255,255,255,0.07);
-  border: 1px solid rgba(255,255,255,0.05);
-  border-bottom-left-radius: 6px;
+  border: 1px solid rgba(142, 163, 255, 0.32);
+  border-bottom-left-radius: 7px;
+  background: linear-gradient(145deg, rgba(26, 35, 63, 0.96), rgba(15, 20, 37, 0.98));
+  box-shadow: 0 5px 22px rgba(52, 79, 160, 0.08);
+}
+
+.user {
+  align-self: flex-end;
+  border-bottom-right-radius: 7px;
+  background: linear-gradient(135deg, #7868d5, #4e54b9);
+  color: white;
+  box-shadow: 0 5px 20px rgba(89, 80, 194, 0.18);
 }
 
 .typing {
-  color: #aaa6c9;
+  align-self: flex-start;
+  padding: 8px 12px;
+  color: #b5aedb;
   font-size: 13px;
-  padding: 4px 10px;
 }
 
 .input-area {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 0;
-  background: transparent;
+  padding: 13px 16px;
+  border-top: 1px solid rgba(185, 175, 255, 0.12);
+  background: rgba(9, 13, 25, 0.82);
+  backdrop-filter: blur(18px);
 }
 
-input {
+.input-area input {
   flex: 1;
   min-width: 0;
-  padding: 15px 18px;
-  border-radius: 25px;
+  height: 52px;
+  padding: 0 18px;
+  border: 1px solid rgba(150, 153, 255, 0.28);
+  border-radius: 30px;
   outline: none;
-  border: 1px solid rgba(255,255,255,0.08);
-  background: rgba(255,255,255,0.06);
-  color: white;
+  background: rgba(21, 27, 47, 0.92);
+  color: #ffffff;
   font-size: 16px;
+  box-shadow: inset 0 0 12px rgba(99, 93, 190, 0.05);
 }
 
-input::placeholder {
-  color: #aaa6c9;
+.input-area input:focus {
+  border-color: rgba(174, 159, 255, 0.75);
+  box-shadow: 0 0 16px rgba(123, 103, 231, 0.12);
 }
 
-button {
-  width: 50px;
-  height: 50px;
+.input-area input::placeholder {
+  color: #9399bb;
+}
+
+.send-button {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(145deg, #a997ff, #715bc8);
+  background: linear-gradient(145deg, #9e91ff, #7160cc);
   color: white;
-  font-size: 20px;
+  font-size: 22px;
+  font-weight: 500;
+  box-shadow: 0 0 18px rgba(125, 104, 231, 0.2);
   cursor: pointer;
-  flex-shrink: 0;
 }
 
-button:disabled {
+.send-button:active {
+  transform: scale(0.95);
+}
+
+.send-button:disabled {
   opacity: 0.5;
+  cursor: default;
 }
 
+@media (max-height: 500px) {
+  .header {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .avatar {
+    width: 38px;
+    height: 38px;
+  }
+
+  .chat {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .input-area {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+}
 </style>
 </head>
 
 <body>
-
 <div class="app">
 
-  <div class="header">
+  <header class="header">
     <div class="avatar">☾</div>
+
     <div class="header-text">
       <h1>Luna</h1>
       <p>Your little corner of the night ✨</p>
     </div>
-  </div>
 
-  <div class="chat" id="chat">
+    <div class="status">
+      <span class="status-dot"></span>
+      Here with you
+    </div>
+  </header>
+
+  <main class="chat" id="chat">
     <div class="message luna">
       Hey... I'm Luna. 🌙
-      I'm happy you're here. How's your night going?
+
+      I'm happy you're here.
+      Tell me, what's on your mind tonight?
     </div>
-  </div>
+  </main>
 
   <div class="input-area">
-    <input id="input" type="text" placeholder="Talk to Luna..." autocomplete="off">
-    <button id="send">↑</button>
+    <input
+      id="input"
+      type="text"
+      placeholder="Whisper something to Luna..."
+      autocomplete="off"
+    >
+
+    <button class="send-button" id="send" aria-label="Send message">
+      ↑
+    </button>
   </div>
 
 </div>
@@ -209,11 +324,17 @@ function addMessage(text, type) {
 
 async function sendMessage() {
   const text = input.value.trim();
+
   if (!text || send.disabled) return;
 
   input.value = '';
+
   addMessage(text, 'user');
-  history.push({ role: 'user', content: text });
+
+  history.push({
+    role: 'user',
+    content: text
+  });
 
   send.disabled = true;
 
@@ -222,36 +343,55 @@ async function sendMessage() {
   try {
     const response = await fetch('/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ history: history.slice(-20) })
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        history: history.slice(-20)
+      })
     });
 
     const data = await response.json();
+
     typing.remove();
 
-    if (data.reply) {
-      addMessage(data.reply, 'luna');
-      history.push({ role: 'assistant', content: data.reply });
+    if (!response.ok || !data.reply) {
+      addMessage(
+        data.error || 'Something went wrong. Try again in a moment.',
+        'luna'
+      );
     } else {
-      addMessage('Something went wrong. Try again in a moment.', 'luna');
+      addMessage(data.reply, 'luna');
+
+      history.push({
+        role: 'assistant',
+        content: data.reply
+      });
     }
 
   } catch (error) {
     typing.remove();
-    addMessage('I couldn’t connect just now. Try again, okay? 🌙', 'luna');
+    addMessage(
+      'I couldn’t connect just now. Try again in a moment. 🌙',
+      'luna'
+    );
   }
 
   send.disabled = false;
   input.focus();
+  chat.scrollTop = chat.scrollHeight;
 }
 
 send.addEventListener('click', sendMessage);
 
-input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sendMessage();
+input.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    sendMessage();
+  }
 });
 
-// iPhone keyboard positioning fix
+// iPhone keyboard and viewport adjustment
 const vv = window.visualViewport;
 
 function fit() {
@@ -279,7 +419,9 @@ fit();
 const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && req.url === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8'
+    });
     res.end(PAGE);
     return;
   }
@@ -288,7 +430,9 @@ const server = http.createServer(async (req, res) => {
 
     let body = '';
 
-    req.on('data', chunk => body += chunk);
+    req.on('data', chunk => {
+      body += chunk;
+    });
 
     req.on('end', async () => {
 
@@ -297,24 +441,34 @@ const server = http.createServer(async (req, res) => {
         const history = data.history || [];
 
         if (!API_KEY) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Missing API key' }));
+          res.writeHead(500, {
+            'Content-Type': 'application/json'
+          });
+          res.end(JSON.stringify({
+            error: 'Gemini API key is missing.'
+          }));
           return;
         }
 
         const contents = history.map(msg => ({
           role: msg.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: msg.content }]
+          parts: [{
+            text: String(msg.content || '')
+          }]
         }));
 
         const geminiResponse = await fetch(
           'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + API_KEY,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json'
+            },
             body: JSON.stringify({
               systemInstruction: {
-                parts: [{ text: SYSTEM_PROMPT }]
+                parts: [{
+                  text: SYSTEM_PROMPT
+                }]
               },
               contents,
               generationConfig: {
@@ -327,16 +481,41 @@ const server = http.createServer(async (req, res) => {
 
         const result = await geminiResponse.json();
 
+        if (!geminiResponse.ok) {
+          console.error('Gemini error:', result);
+
+          res.writeHead(502, {
+            'Content-Type': 'application/json'
+          });
+
+          res.end(JSON.stringify({
+            error: 'Luna could not reach Gemini. Please try again.'
+          }));
+          return;
+        }
+
         const reply =
           result.candidates?.[0]?.content?.parts?.[0]?.text ||
           'I’m here... but I couldn’t find the words just now. 🌙';
 
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ reply }));
+        res.writeHead(200, {
+          'Content-Type': 'application/json'
+        });
+
+        res.end(JSON.stringify({
+          reply: reply
+        }));
 
       } catch (error) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Something went wrong.' }));
+        console.error('Server error:', error);
+
+        res.writeHead(500, {
+          'Content-Type': 'application/json'
+        });
+
+        res.end(JSON.stringify({
+          error: 'Something went wrong on Luna’s server.'
+        }));
       }
     });
 
