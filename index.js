@@ -3,6 +3,10 @@ const http = require('http');
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.GEMINI_API_KEY;
 
+// Voice call settings. You can change these in Fadehost variables without editing code.
+const LIVE_MODEL = process.env.LIVE_MODEL || 'gemini-3.8-live';
+const LIVE_VOICE = process.env.LIVE_VOICE || 'Aoede';
+
 const SYSTEM_PROMPT = `
 You are Luna, a personal AI companion.
 
@@ -40,6 +44,14 @@ Luna: Ooh, wait, tell me everything. Is this good news or a story-with-a-twist k
 
 User: I can't sleep
 Luna: Mmm, the late-night brain strikes again. Come on, tell me what it's chewing on. I've got time.
+`;
+
+const VOICE_PROMPT = SYSTEM_PROMPT + `
+
+You are now on a live voice call with the user.
+Talk the way a close friend does on a late-night phone call: relaxed, warm, and a little breathy.
+Keep each turn short, one or two sentences, and let the user talk.
+Never read out emojis, symbols, or stage directions. Just speak.
 `;
 
 const PAGE = `<!DOCTYPE html>
@@ -107,6 +119,19 @@ body {
   font-size: 24px;
   background: linear-gradient(145deg, #b6a5ff, #7763ce 65%, #51439b);
   box-shadow: 0 0 22px rgba(144, 117, 255, 0.25);
+}
+
+.avatar.live {
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(144, 117, 255, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 34px rgba(170, 150, 255, 0.75);
+  }
 }
 
 .header-text {
@@ -265,6 +290,33 @@ body {
   cursor: default;
 }
 
+.call-button {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border: 1px solid rgba(150, 153, 255, 0.35);
+  border-radius: 50%;
+  background: rgba(30, 38, 70, 0.95);
+  color: white;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.call-button:active {
+  transform: scale(0.95);
+}
+
+.call-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.call-button.live {
+  border-color: transparent;
+  background: linear-gradient(145deg, #ff7a8a, #d6455d);
+  box-shadow: 0 0 18px rgba(230, 80, 105, 0.3);
+}
+
 @media (max-height: 500px) {
   .header {
     padding-top: 8px;
@@ -293,7 +345,7 @@ body {
 <div class="app">
 
   <header class="header">
-    <div class="avatar">☾</div>
+    <div class="avatar" id="avatar">☾</div>
 
     <div class="header-text">
       <h1>Luna</h1>
@@ -302,7 +354,7 @@ body {
 
     <div class="status">
       <span class="status-dot"></span>
-      Here with you
+      <span id="statusText">Here with you</span>
     </div>
   </header>
 
@@ -316,6 +368,10 @@ body {
   </main>
 
   <div class="input-area">
+    <button class="call-button" id="call" aria-label="Start a voice call">
+      📞
+    </button>
+
     <input
       id="input"
       type="text"
@@ -334,6 +390,9 @@ body {
 const chat = document.getElementById('chat');
 const input = document.getElementById('input');
 const send = document.getElementById('send');
+const callBtn = document.getElementById('call');
+const avatar = document.getElementById('avatar');
+const statusText = document.getElementById('statusText');
 
 const history = [];
 
@@ -415,6 +474,318 @@ input.addEventListener('keydown', function(e) {
   }
 });
 
+// ---------------------------------------------------------------
+// Voice call (Gemini Live API)
+// ---------------------------------------------------------------
+
+const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
+
+let call = null;
+
+function setCallUI(live, label) {
+  statusText.textContent = label;
+
+  if (live) {
+    callBtn.classList.add('live');
+    callBtn.textContent = '✕';
+    callBtn.setAttribute('aria-label', 'End the call');
+    avatar.classList.add('live');
+  } else {
+    callBtn.classList.remove('live');
+    callBtn.textContent = '📞';
+    callBtn.setAttribute('aria-label', 'Start a voice call');
+    avatar.classList.remove('live');
+  }
+}
+
+function downsample(float32, inRate, outRate) {
+  const ratio = inRate / outRate;
+  const outLength = Math.floor(float32.length / ratio);
+  const out = new Int16Array(outLength);
+
+  for (let i = 0; i < outLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(Math.floor((i + 1) * ratio), float32.length);
+    let sum = 0;
+    let count = 0;
+
+    for (let j = start; j < end; j++) {
+      sum += float32[j];
+      count++;
+    }
+
+    let sample = count ? sum / count : 0;
+    sample = Math.max(-1, Math.min(1, sample));
+    out[i] = sample < 0 ? sample * 32768 : sample * 32767;
+  }
+
+  return out;
+}
+
+function int16ToBase64(int16) {
+  const bytes = new Uint8Array(int16.buffer);
+  let binary = '';
+  const chunkSize = 8192;
+
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+
+  return btoa(binary);
+}
+
+function playChunk(b64) {
+  if (!call) return;
+
+  const binary = atob(b64);
+  const length = Math.floor(binary.length / 2);
+
+  if (!length) return;
+
+  const buffer = call.ctx.createBuffer(1, length, 24000);
+  const channel = buffer.getChannelData(0);
+
+  for (let i = 0; i < length; i++) {
+    let value = binary.charCodeAt(i * 2) | (binary.charCodeAt(i * 2 + 1) << 8);
+    if (value >= 32768) value -= 65536;
+    channel[i] = value / 32768;
+  }
+
+  const source = call.ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(call.ctx.destination);
+
+  const startAt = Math.max(call.ctx.currentTime + 0.02, call.nextTime);
+  source.start(startAt);
+  call.nextTime = startAt + buffer.duration;
+
+  call.sources.push(source);
+
+  source.onended = function() {
+    if (!call) return;
+    const index = call.sources.indexOf(source);
+    if (index > -1) call.sources.splice(index, 1);
+    if (call.sources.length === 0 && call.ready) {
+      statusText.textContent = 'Listening...';
+    }
+  };
+
+  statusText.textContent = 'Luna is talking...';
+}
+
+function stopPlayback() {
+  if (!call) return;
+
+  call.sources.forEach(function(source) {
+    try {
+      source.stop();
+    } catch (e) {}
+  });
+
+  call.sources = [];
+  call.nextTime = 0;
+}
+
+function handleServerMessage(msg) {
+  if (msg.setupComplete) {
+    call.ready = true;
+    setCallUI(true, 'Listening...');
+    callBtn.disabled = false;
+    return;
+  }
+
+  const content = msg.serverContent;
+
+  if (!content) return;
+
+  if (content.interrupted) {
+    stopPlayback();
+    statusText.textContent = 'Listening...';
+    return;
+  }
+
+  const parts = content.modelTurn && content.modelTurn.parts;
+
+  if (parts) {
+    parts.forEach(function(part) {
+      if (part.inlineData && part.inlineData.data) {
+        playChunk(part.inlineData.data);
+      }
+    });
+  }
+}
+
+function endCall(message) {
+  if (!call) return;
+
+  const current = call;
+  call = null;
+
+  try {
+    current.proc.disconnect();
+    current.source.disconnect();
+  } catch (e) {}
+
+  try {
+    current.stream.getTracks().forEach(function(track) {
+      track.stop();
+    });
+  } catch (e) {}
+
+  try {
+    current.sources.forEach(function(source) {
+      source.stop();
+    });
+  } catch (e) {}
+
+  try {
+    current.ws.close();
+  } catch (e) {}
+
+  try {
+    current.ctx.close();
+  } catch (e) {}
+
+  setCallUI(false, 'Here with you');
+  callBtn.disabled = false;
+
+  if (message) {
+    addMessage(message, 'luna');
+  }
+}
+
+async function startCall() {
+  callBtn.disabled = true;
+  statusText.textContent = 'Connecting...';
+
+  let stream = null;
+  let ctx = null;
+
+  try {
+    const tokenResponse = await fetch('/token');
+    const tokenData = await tokenResponse.json();
+
+    if (!tokenResponse.ok || !tokenData.token) {
+      throw new Error(tokenData.error || 'Could not start a call.');
+    }
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    ctx = new AudioCtx();
+    await ctx.resume();
+
+    const ws = new WebSocket(LIVE_URL + encodeURIComponent(tokenData.token));
+
+    const source = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+
+    call = {
+      ws: ws,
+      ctx: ctx,
+      stream: stream,
+      source: source,
+      proc: proc,
+      sources: [],
+      nextTime: 0,
+      ready: false
+    };
+
+    proc.onaudioprocess = function(event) {
+      if (!call || !call.ready || ws.readyState !== 1) return;
+
+      const samples = event.inputBuffer.getChannelData(0);
+      const pcm = downsample(samples, ctx.sampleRate, 16000);
+
+      ws.send(JSON.stringify({
+        realtimeInput: {
+          audio: {
+            data: int16ToBase64(pcm),
+            mimeType: 'audio/pcm;rate=16000'
+          }
+        }
+      }));
+    };
+
+    source.connect(proc);
+    proc.connect(ctx.destination);
+
+    ws.onopen = function() {
+      ws.send(JSON.stringify({
+        setup: {
+          model: 'models/' + tokenData.model,
+          generationConfig: {
+            responseModalities: ['AUDIO']
+          }
+        }
+      }));
+    };
+
+    ws.onmessage = async function(event) {
+      try {
+        let text = event.data;
+
+        if (typeof text !== 'string') {
+          text = await new Response(text).text();
+        }
+
+        handleServerMessage(JSON.parse(text));
+      } catch (e) {
+        console.error('Bad message from Gemini:', e);
+      }
+    };
+
+    ws.onerror = function() {
+      endCall('The call dropped. Tap the phone to try again. 🌙');
+    };
+
+    ws.onclose = function(event) {
+      if (call && call.ws === ws) {
+        console.log('Call closed:', event.code, event.reason);
+        endCall(event.code === 1000 ? '' : 'The call ended. Tap the phone to try again. 🌙');
+      }
+    };
+
+  } catch (error) {
+    console.error('Call error:', error);
+
+    if (stream) {
+      stream.getTracks().forEach(function(track) {
+        track.stop();
+      });
+    }
+
+    if (ctx) {
+      try {
+        ctx.close();
+      } catch (e) {}
+    }
+
+    call = null;
+    setCallUI(false, 'Here with you');
+    callBtn.disabled = false;
+
+    addMessage(
+      'I couldn’t start the call. Check that the microphone is allowed and try again. 🌙',
+      'luna'
+    );
+  }
+}
+
+callBtn.addEventListener('click', function() {
+  if (call) {
+    endCall('');
+  } else {
+    startCall();
+  }
+});
+
 // iPhone keyboard and viewport adjustment
 const vv = window.visualViewport;
 
@@ -447,6 +818,93 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'text/html; charset=utf-8'
     });
     res.end(PAGE);
+    return;
+  }
+
+  // Creates a short-lived token so the phone can talk to Gemini Live
+  // directly without ever seeing your real API key.
+  if (req.method === 'GET' && req.url === '/token') {
+
+    if (!API_KEY) {
+      res.writeHead(500, {
+        'Content-Type': 'application/json'
+      });
+      res.end(JSON.stringify({
+        error: 'Gemini API key is missing.'
+      }));
+      return;
+    }
+
+    try {
+      const now = Date.now();
+
+      const tokenResponse = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': API_KEY
+          },
+          body: JSON.stringify({
+            uses: 1,
+            expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+            newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
+            liveConnectConstraints: {
+              model: 'models/' + LIVE_MODEL,
+              config: {
+                responseModalities: ['AUDIO'],
+                systemInstruction: {
+                  parts: [{
+                    text: VOICE_PROMPT
+                  }]
+                },
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: LIVE_VOICE
+                    }
+                  }
+                }
+              }
+            }
+          })
+        }
+      );
+
+      const tokenResult = await tokenResponse.json();
+
+      if (!tokenResponse.ok || !tokenResult.name) {
+        console.error('Token error:', JSON.stringify(tokenResult));
+
+        res.writeHead(502, {
+          'Content-Type': 'application/json'
+        });
+        res.end(JSON.stringify({
+          error: 'Could not start a call right now.'
+        }));
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json'
+      });
+      res.end(JSON.stringify({
+        token: tokenResult.name,
+        model: LIVE_MODEL
+      }));
+
+    } catch (error) {
+      console.error('Token server error:', error);
+
+      res.writeHead(500, {
+        'Content-Type': 'application/json'
+      });
+      res.end(JSON.stringify({
+        error: 'Something went wrong on Luna’s server.'
+      }));
+    }
+
     return;
   }
 
