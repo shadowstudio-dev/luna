@@ -59,6 +59,7 @@ Never sound like an assistant, a presenter, or customer service. No cheerful ann
 Let your voice rise and fall naturally. Add small human sounds: soft laughs, "mm", "hmm", little sighs, "oh wow", and short natural pauses.
 Keep each turn short, one or two sentences, and leave space for the user to talk. Don't rush to fill silence.
 Never read out emojis, symbols, or stage directions. Just speak.
+Short replies like "no", "yes", "yeah", "okay" are normal answers to what you just said. Understand them in the context of the conversation instead of treating them as random words.
 
 Language:
 Your default language is English. Always speak English unless the user clearly speaks another language first.
@@ -627,7 +628,7 @@ let micStream = null;
 
 async function getMic() {
   if (micStream && micStream.getAudioTracks().some(function(track) {
-    return track.readyState === 'live';
+    return track.readyState === 'live' && !track.muted;
   })) {
     micStream.getAudioTracks().forEach(function(track) {
       track.enabled = true;
@@ -638,7 +639,7 @@ async function getMic() {
   micStream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
-      noiseSuppression: true,
+      noiseSuppression: false,
       autoGainControl: true
     }
   });
@@ -742,7 +743,7 @@ function playChunk(b64) {
 
   const source = call.ctx.createBufferSource();
   source.buffer = buffer;
-  source.connect(call.ctx.destination);
+  source.connect(call.gain);
 
   const startAt = Math.max(call.ctx.currentTime + 0.02, call.nextTime);
   source.start(startAt);
@@ -875,8 +876,15 @@ async function startCall() {
       proc: proc,
       sources: [],
       nextTime: 0,
-      ready: false
+      ready: false,
+      gain: null
     };
+
+    // Boost Luna's volume a bit, since iPhone can play web audio quietly.
+    // Change 1.8 to something lower or higher if you want.
+    call.gain = ctx.createGain();
+    call.gain.gain.value = 1.8;
+    call.gain.connect(ctx.destination);
 
     proc.onaudioprocess = function(event) {
       if (!call || !call.ready || ws.readyState !== 1) return;
@@ -903,7 +911,7 @@ async function startCall() {
           model: 'models/' + tokenData.model,
           generationConfig: {
             responseModalities: ['AUDIO'],
-            temperature: 0.9,
+            temperature: 0.7,
             speechConfig: {
               languageCode: tokenData.language,
               voiceConfig: {
@@ -1081,7 +1089,7 @@ const server = http.createServer(async (req, res) => {
               model: 'models/' + LIVE_MODEL,
               generationConfig: {
                 responseModalities: ['AUDIO'],
-                temperature: 0.9,
+                temperature: 0.7,
                 speechConfig: {
                   languageCode: LIVE_LANGUAGE,
                   voiceConfig: {
