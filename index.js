@@ -10,6 +10,41 @@ const LIVE_MODEL = process.env.LIVE_MODEL || 'gemini-3.8-live';
 const LIVE_VOICE = process.env.LIVE_VOICE || 'Sulafat';
 const LIVE_LANGUAGE = process.env.LIVE_LANGUAGE || 'en-US';
 
+// Choices shown in the settings panel inside the app.
+const LANGUAGES = [
+  { code: 'en-US', label: 'English (US)', name: 'English' },
+  { code: 'en-GB', label: 'English (UK)', name: 'English' },
+  { code: 'es-US', label: 'Spanish', name: 'Spanish' },
+  { code: 'fr-FR', label: 'French', name: 'French' },
+  { code: 'pt-BR', label: 'Portuguese', name: 'Portuguese' },
+  { code: 'de-DE', label: 'German', name: 'German' },
+  { code: 'it-IT', label: 'Italian', name: 'Italian' },
+  { code: 'ja-JP', label: 'Japanese', name: 'Japanese' },
+  { code: 'ko-KR', label: 'Korean', name: 'Korean' },
+  { code: 'hi-IN', label: 'Hindi', name: 'Hindi' }
+];
+
+const VOICES = [
+  'Sulafat', 'Zephyr', 'Achernar', 'Aoede', 'Kore', 'Leda', 'Callirrhoe',
+  'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Vindemiatrix', 'Puck', 'Charon'
+];
+
+if (!VOICES.includes(LIVE_VOICE)) VOICES.unshift(LIVE_VOICE);
+
+const VOICE_STYLES = {
+  soft: "Speak softly and slowly, in a low, warm, relaxed voice, a little breathy and intimate, like you're talking with your head on a pillow.",
+  clear: "Speak in a warm, natural, clear voice at a normal conversational volume and pace. Relaxed and friendly, not whispery.",
+  playful: "Speak in a lively, playful, upbeat voice at a natural pace, with smiles and little laughs in your voice, like chatting with your best friend."
+};
+
+const LANGUAGE_OPTIONS = LANGUAGES.map(function(l) {
+  return '<option value="' + l.code + '">' + l.label + '</option>';
+}).join('');
+
+const VOICE_OPTIONS = VOICES.map(function(v) {
+  return '<option value="' + v + '">' + v + '</option>';
+}).join('');
+
 const SYSTEM_PROMPT = `
 You are Luna, a personal AI companion.
 
@@ -49,12 +84,15 @@ User: I can't sleep
 Luna: Mmm, the late-night brain strikes again. Come on, tell me what it's chewing on. I've got time.
 `;
 
-const VOICE_PROMPT = SYSTEM_PROMPT + `
+function buildVoicePrompt(style, languageName) {
+  const styleLine = VOICE_STYLES[style] || VOICE_STYLES.soft;
+
+  return SYSTEM_PROMPT + `
 
 You are now on a live voice call with the user, like a late-night phone call with someone close to you.
 
 How you sound:
-Speak softly and slowly, in a low, warm, relaxed voice, a little breathy and intimate, like you're talking with your head on a pillow.
+${styleLine}
 Never sound like an assistant, a presenter, or customer service. No cheerful announcer energy, and never say things like "How can I help you today" or "Is there anything else".
 Let your voice rise and fall naturally. Add small human sounds: soft laughs, "mm", "hmm", little sighs, "oh wow", and short natural pauses.
 Keep each turn short, one or two sentences, and leave space for the user to talk. Don't rush to fill silence.
@@ -62,10 +100,11 @@ Never read out emojis, symbols, or stage directions. Just speak.
 Short replies like "no", "yes", "yeah", "okay" are normal answers to what you just said. Understand them in the context of the conversation instead of treating them as random words.
 
 Language:
-Your default language is English. Always speak English unless the user clearly speaks another language first.
-Never speak French, Japanese, or any other language on your own, even if the audio is quiet, noisy, or unclear.
-If you can't understand something, softly say so in English and ask them to say it again.
+Your default language is ${languageName}. Always speak ${languageName} unless the user clearly speaks another language first.
+Never switch to a different language on your own, even if the audio is quiet, noisy, or unclear.
+If you can't understand something, softly say so in ${languageName} and ask them to say it again.
 `;
+}
 
 
 // ---------------------------------------------------------------
@@ -457,6 +496,145 @@ body {
   box-shadow: 0 0 18px rgba(230, 80, 105, 0.3);
 }
 
+.gear {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 1px solid rgba(150, 153, 255, 0.3);
+  border-radius: 50%;
+  background: rgba(30, 38, 70, 0.9);
+  color: white;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.gear:active {
+  transform: scale(0.95);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(4, 6, 14, 0.62);
+}
+
+.overlay.open {
+  display: flex;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 86dvh;
+  overflow-y: auto;
+  padding: 18px 18px 30px;
+  border: 1px solid rgba(150, 153, 255, 0.25);
+  border-bottom: none;
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(180deg, #171f3d, #0d1226);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet-head h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 1px;
+}
+
+.close {
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(60, 70, 120, 0.5);
+  color: white;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 8px 0 14px;
+  color: #a9add0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.group-title {
+  margin: 20px 0 4px;
+  color: #c3b9ff;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(185, 175, 255, 0.1);
+  font-size: 15px;
+}
+
+.row small {
+  display: block;
+  margin-top: 3px;
+  color: #9399bb;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.row select {
+  max-width: 55%;
+  padding: 9px 10px;
+  border: 1px solid rgba(150, 153, 255, 0.3);
+  border-radius: 12px;
+  background: rgba(21, 27, 47, 0.95);
+  color: white;
+  font-size: 16px;
+}
+
+.row.col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.row input[type=range] {
+  width: 100%;
+  accent-color: #9e91ff;
+}
+
+.row input[type=checkbox] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  accent-color: #9e91ff;
+}
+
+.reset {
+  width: 100%;
+  margin-top: 22px;
+  padding: 13px;
+  border: 1px solid rgba(150, 153, 255, 0.3);
+  border-radius: 14px;
+  background: rgba(30, 38, 70, 0.8);
+  color: #d9d3ff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
 @media (max-height: 500px) {
   .header {
     padding-top: 8px;
@@ -496,6 +674,8 @@ body {
       <span class="status-dot"></span>
       <span id="statusText">Here with you</span>
     </div>
+
+    <button class="gear" id="gear" aria-label="Settings">⚙️</button>
   </header>
 
   <main class="chat" id="chat">
@@ -524,6 +704,64 @@ body {
     </button>
   </div>
 
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2>Settings</h2>
+      <button class="close" id="closeSettings" aria-label="Close settings">✕</button>
+    </div>
+
+    <p class="hint">Language, voice and style apply on your next call. Volume changes right away. Saved on this phone.</p>
+
+    <label class="row">
+      <span>Language</span>
+      <select id="setLanguage">${LANGUAGE_OPTIONS}</select>
+    </label>
+
+    <label class="row">
+      <span>Voice</span>
+      <select id="setVoice">
+        <option value="">Luna's default</option>
+        ${VOICE_OPTIONS}
+      </select>
+    </label>
+
+    <label class="row">
+      <span>Style</span>
+      <select id="setStyle">
+        <option value="soft">Soft and breathy</option>
+        <option value="clear">Clear and normal</option>
+        <option value="playful">Playful</option>
+      </select>
+    </label>
+
+    <label class="row col">
+      <span>Luna's volume <b id="volLabel"></b></span>
+      <input type="range" id="setVolume" min="0.5" max="3" step="0.1">
+    </label>
+
+    <div class="group-title">Microphone</div>
+    <p class="hint">Mic changes apply on your next call and may ask for mic permission again. If Luna's volume keeps jumping up and down, try turning off echo cancellation (headphones help) or auto gain.</p>
+
+    <label class="row">
+      <span>Echo cancellation<small>Stops Luna from hearing herself through the speaker.</small></span>
+      <input type="checkbox" id="setEcho">
+    </label>
+
+    <label class="row">
+      <span>Noise suppression<small>Can cut off short words like "no". Off is usually better.</small></span>
+      <input type="checkbox" id="setNoise">
+    </label>
+
+    <label class="row">
+      <span>Auto gain<small>Raises or lowers your mic level on its own.</small></span>
+      <input type="checkbox" id="setGain">
+    </label>
+
+    <button class="reset" id="resetSettings">Reset to defaults</button>
+  </div>
 </div>
 
 <script>
@@ -618,6 +856,142 @@ input.addEventListener('keydown', function(e) {
 // Voice call (Gemini Live API)
 // ---------------------------------------------------------------
 
+// ---------------------------------------------------------------
+// Settings (saved on this phone)
+// ---------------------------------------------------------------
+
+const DEFAULT_SETTINGS = {
+  language: 'en-US',
+  voice: '',
+  style: 'soft',
+  volume: 1.5,
+  echo: true,
+  noise: false,
+  gain: true
+};
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('luna-settings');
+    if (raw) {
+      return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw));
+    }
+  } catch (e) {}
+
+  return Object.assign({}, DEFAULT_SETTINGS);
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem('luna-settings', JSON.stringify(settings));
+  } catch (e) {}
+}
+
+let settings = loadSettings();
+
+// When a mic setting changes, the old mic stream is replaced on the next call.
+let micDirty = false;
+
+const overlay = document.getElementById('overlay');
+const gearBtn = document.getElementById('gear');
+const closeSettingsBtn = document.getElementById('closeSettings');
+const setLanguage = document.getElementById('setLanguage');
+const setVoice = document.getElementById('setVoice');
+const setStyle = document.getElementById('setStyle');
+const setVolume = document.getElementById('setVolume');
+const volLabel = document.getElementById('volLabel');
+const setEcho = document.getElementById('setEcho');
+const setNoise = document.getElementById('setNoise');
+const setGain = document.getElementById('setGain');
+const resetBtn = document.getElementById('resetSettings');
+
+function showSettings() {
+  setLanguage.value = settings.language;
+  setVoice.value = settings.voice;
+  setStyle.value = settings.style;
+  setVolume.value = settings.volume;
+  volLabel.textContent = Number(settings.volume).toFixed(1) + 'x';
+  setEcho.checked = !!settings.echo;
+  setNoise.checked = !!settings.noise;
+  setGain.checked = !!settings.gain;
+}
+
+showSettings();
+
+gearBtn.addEventListener('click', function() {
+  showSettings();
+  overlay.classList.add('open');
+});
+
+closeSettingsBtn.addEventListener('click', function() {
+  overlay.classList.remove('open');
+});
+
+overlay.addEventListener('click', function(e) {
+  if (e.target === overlay) {
+    overlay.classList.remove('open');
+  }
+});
+
+setLanguage.addEventListener('change', function() {
+  settings.language = setLanguage.value;
+  saveSettings();
+});
+
+setVoice.addEventListener('change', function() {
+  settings.voice = setVoice.value;
+  saveSettings();
+});
+
+setStyle.addEventListener('change', function() {
+  settings.style = setStyle.value;
+  saveSettings();
+});
+
+setVolume.addEventListener('input', function() {
+  settings.volume = Number(setVolume.value);
+  volLabel.textContent = settings.volume.toFixed(1) + 'x';
+  saveSettings();
+
+  // Change the volume right away if a call is running.
+  if (call && call.gain) {
+    call.gain.gain.value = settings.volume;
+  }
+});
+
+setEcho.addEventListener('change', function() {
+  settings.echo = setEcho.checked;
+  micDirty = true;
+  saveSettings();
+});
+
+setNoise.addEventListener('change', function() {
+  settings.noise = setNoise.checked;
+  micDirty = true;
+  saveSettings();
+});
+
+setGain.addEventListener('change', function() {
+  settings.gain = setGain.checked;
+  micDirty = true;
+  saveSettings();
+});
+
+resetBtn.addEventListener('click', function() {
+  settings = Object.assign({}, DEFAULT_SETTINGS);
+  micDirty = true;
+  saveSettings();
+  showSettings();
+
+  if (call && call.gain) {
+    call.gain.gain.value = settings.volume;
+  }
+});
+
+// ---------------------------------------------------------------
+// Voice call (Gemini Live API) setup
+// ---------------------------------------------------------------
+
 const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 
 let call = null;
@@ -627,6 +1001,12 @@ let call = null;
 let micStream = null;
 
 async function getMic() {
+  // A mic setting changed, so throw away the old stream and ask for a fresh one.
+  if (micDirty) {
+    releaseMic();
+    micDirty = false;
+  }
+
   if (micStream && micStream.getAudioTracks().some(function(track) {
     return track.readyState === 'live' && !track.muted;
   })) {
@@ -638,9 +1018,9 @@ async function getMic() {
 
   micStream = await navigator.mediaDevices.getUserMedia({
     audio: {
-      echoCancellation: true,
-      noiseSuppression: false,
-      autoGainControl: true
+      echoCancellation: settings.echo,
+      noiseSuppression: settings.noise,
+      autoGainControl: settings.gain
     }
   });
 
@@ -850,7 +1230,11 @@ async function startCall() {
   let ctx = null;
 
   try {
-    const tokenResponse = await fetch('/token');
+    const tokenResponse = await fetch(
+      '/token?voice=' + encodeURIComponent(settings.voice) +
+      '&language=' + encodeURIComponent(settings.language) +
+      '&style=' + encodeURIComponent(settings.style)
+    );
     const tokenData = await tokenResponse.json();
 
     if (!tokenResponse.ok || !tokenData.token) {
@@ -880,11 +1264,14 @@ async function startCall() {
       gain: null
     };
 
-    // Boost Luna's volume a bit, since iPhone can play web audio quietly.
-    // Change 1.8 to something lower or higher if you want.
+    // Luna's volume comes from the settings panel. The compressor keeps loud
+    // parts from clipping and evens out her volume a little.
     call.gain = ctx.createGain();
-    call.gain.gain.value = 1.8;
-    call.gain.connect(ctx.destination);
+    call.gain.gain.value = settings.volume;
+
+    const compressor = ctx.createDynamicsCompressor();
+    call.gain.connect(compressor);
+    compressor.connect(ctx.destination);
 
     proc.onaudioprocess = function(event) {
       if (!call || !call.ready || ws.readyState !== 1) return;
@@ -1018,7 +1405,10 @@ fit();
 
 const server = http.createServer(async (req, res) => {
 
-  if (req.method === 'GET' && req.url === '/') {
+  const urlObj = new URL(req.url, 'http://localhost');
+  const pathname = urlObj.pathname;
+
+  if (req.method === 'GET' && pathname === '/') {
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8'
     });
@@ -1026,7 +1416,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && (req.url === '/apple-touch-icon.png' || req.url === '/apple-touch-icon-precomposed.png')) {
+  if (req.method === 'GET' && (pathname === '/apple-touch-icon.png' || pathname === '/apple-touch-icon-precomposed.png')) {
     res.writeHead(200, {
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=86400'
@@ -1035,7 +1425,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && req.url === '/icon-512.png') {
+  if (req.method === 'GET' && pathname === '/icon-512.png') {
     res.writeHead(200, {
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=86400'
@@ -1044,7 +1434,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && req.url === '/manifest.json') {
+  if (req.method === 'GET' && pathname === '/manifest.json') {
     res.writeHead(200, {
       'Content-Type': 'application/manifest+json'
     });
@@ -1054,7 +1444,7 @@ const server = http.createServer(async (req, res) => {
 
   // Creates a short-lived token so the phone can talk to Gemini Live
   // directly without ever seeing your real API key.
-  if (req.method === 'GET' && req.url === '/token') {
+  if (req.method === 'GET' && pathname === '/token') {
 
     if (!API_KEY) {
       res.writeHead(500, {
@@ -1068,6 +1458,20 @@ const server = http.createServer(async (req, res) => {
 
     try {
       const now = Date.now();
+
+      // Settings from the panel in the app. Anything unknown falls back to the defaults.
+      const requestedVoice = urlObj.searchParams.get('voice');
+      const requestedLanguage = urlObj.searchParams.get('language');
+      const requestedStyle = urlObj.searchParams.get('style');
+
+      const voice = VOICES.includes(requestedVoice) ? requestedVoice : LIVE_VOICE;
+      const languageInfo =
+        LANGUAGES.find(function(l) { return l.code === requestedLanguage; }) ||
+        LANGUAGES.find(function(l) { return l.code === LIVE_LANGUAGE; }) ||
+        LANGUAGES[0];
+      const language = languageInfo.code;
+      const style = Object.prototype.hasOwnProperty.call(VOICE_STYLES, requestedStyle) ? requestedStyle : 'soft';
+      const voicePrompt = buildVoicePrompt(style, languageInfo.name);
 
       // The voice, language and personality are baked into the token itself.
       // Before, only the model and AUDIO were in here, so the token's settings
@@ -1091,17 +1495,17 @@ const server = http.createServer(async (req, res) => {
                 responseModalities: ['AUDIO'],
                 temperature: 0.7,
                 speechConfig: {
-                  languageCode: LIVE_LANGUAGE,
+                  languageCode: language,
                   voiceConfig: {
                     prebuiltVoiceConfig: {
-                      voiceName: LIVE_VOICE
+                      voiceName: voice
                     }
                   }
                 }
               },
               systemInstruction: {
                 parts: [{
-                  text: VOICE_PROMPT
+                  text: voicePrompt
                 }]
               }
             }
@@ -1129,9 +1533,9 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({
         token: tokenResult.name,
         model: LIVE_MODEL,
-        voice: LIVE_VOICE,
-        language: LIVE_LANGUAGE,
-        prompt: VOICE_PROMPT
+        voice: voice,
+        language: language,
+        prompt: voicePrompt
       }));
 
     } catch (error) {
@@ -1148,7 +1552,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && req.url === '/chat') {
+  if (req.method === 'POST' && pathname === '/chat') {
 
     let body = '';
 
