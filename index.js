@@ -849,7 +849,19 @@ async function startCall() {
         setup: {
           model: 'models/' + tokenData.model,
           generationConfig: {
-            responseModalities: ['AUDIO']
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: tokenData.voice
+                }
+              }
+            }
+          },
+          systemInstruction: {
+            parts: [{
+              text: tokenData.prompt
+            }]
           }
         }
       }));
@@ -900,7 +912,7 @@ async function startCall() {
     callBtn.disabled = false;
 
     addMessage(
-      'I couldn’t start the call. Check that the microphone is allowed and try again. 🌙',
+      'I couldn’t start the call: ' + (error && error.message ? error.message : 'unknown problem') + ' 🌙',
       'luna'
     );
   }
@@ -1004,22 +1016,10 @@ const server = http.createServer(async (req, res) => {
             uses: 1,
             expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
             newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
-            liveConnectConstraints: {
+            bidiGenerateContentSetup: {
               model: 'models/' + LIVE_MODEL,
-              config: {
-                responseModalities: ['AUDIO'],
-                systemInstruction: {
-                  parts: [{
-                    text: VOICE_PROMPT
-                  }]
-                },
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: {
-                      voiceName: LIVE_VOICE
-                    }
-                  }
-                }
+              generationConfig: {
+                responseModalities: ['AUDIO']
               }
             }
           })
@@ -1045,7 +1045,9 @@ const server = http.createServer(async (req, res) => {
       });
       res.end(JSON.stringify({
         token: tokenResult.name,
-        model: LIVE_MODEL
+        model: LIVE_MODEL,
+        voice: LIVE_VOICE,
+        prompt: VOICE_PROMPT
       }));
 
     } catch (error) {
