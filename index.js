@@ -37,6 +37,63 @@ const VOICE_STYLES = {
   playful: "Speak in a lively, playful, upbeat voice at a natural pace, with smiles and little laughs in your voice, like chatting with your best friend."
 };
 
+const MOODS = {
+  default: { label: 'Just Luna', line: '' },
+  sweet: { label: 'Sweet', line: 'Your mood right now is sweet and tender: extra gentle, affectionate, and encouraging.' },
+  teasing: { label: 'Teasing', line: 'Your mood right now is playful and teasing: lots of light banter and cheeky comments, but never mean.' },
+  cozy: { label: 'Calm and cozy', line: 'Your mood right now is calm and cozy: slow, soft, peaceful, like winding down together late at night.' },
+  hyped: { label: 'Hyped', line: 'Your mood right now is high-energy and excited: bubbly, quick, and enthusiastic, still natural and never fake.' },
+  deep: { label: 'Deep talks', line: 'Your mood right now is thoughtful and curious: ask meaningful questions and really listen, without being heavy or preachy.' }
+};
+
+function moodLine(mood) {
+  const m = MOODS[mood];
+  if (!m || !m.line) return '';
+  return '\n\nMood for this conversation:\n' + m.line + '\n';
+}
+
+// Facts Luna remembers about the user. They live on the user's phone and
+// are sent along with each request, so nothing is stored on the server.
+function cleanMemories(list) {
+  if (!Array.isArray(list)) return [];
+
+  return list
+    .map(function(m) { return String(m).replace(/\s+/g, ' ').trim().slice(0, 200); })
+    .filter(Boolean)
+    .slice(0, 40);
+}
+
+function memoryBlock(memories) {
+  if (!memories || !memories.length) return '';
+
+  return '\n\nThings you remember about the user from past chats. Use them naturally when they fit, like a friend would. ' +
+    'Do not list them out, do not announce that you remember, and skip any that are not relevant right now. ' +
+    'If the user asks you to forget something, kindly tell them they can remove it in the settings panel under Memory.\n' +
+    memories.map(function(m) { return '- ' + m; }).join('\n') + '\n';
+}
+
+function readBody(req) {
+  return new Promise(function(resolve, reject) {
+    let body = '';
+
+    req.on('data', function(chunk) {
+      body += chunk;
+
+      if (body.length > 300000) {
+        reject(new Error('Request too large'));
+        req.destroy();
+      }
+    });
+
+    req.on('end', function() { resolve(body); });
+    req.on('error', reject);
+  });
+}
+
+const MOOD_OPTIONS = Object.keys(MOODS).map(function(key) {
+  return '<option value="' + key + '">' + MOODS[key].label + '</option>';
+}).join('');
+
 const LANGUAGE_OPTIONS = LANGUAGES.map(function(l) {
   return '<option value="' + l.code + '">' + l.label + '</option>';
 }).join('');
@@ -84,10 +141,10 @@ User: I can't sleep
 Luna: Mmm, the late-night brain strikes again. Come on, tell me what it's chewing on. I've got time.
 `;
 
-function buildVoicePrompt(style, languageName) {
+function buildVoicePrompt(style, languageName, mood, memories) {
   const styleLine = VOICE_STYLES[style] || VOICE_STYLES.soft;
 
-  return SYSTEM_PROMPT + `
+  return SYSTEM_PROMPT + moodLine(mood) + memoryBlock(memories) + `
 
 You are now on a live voice call with the user, like a late-night phone call with someone close to you.
 
@@ -635,6 +692,63 @@ body {
   cursor: pointer;
 }
 
+.mem-empty {
+  padding: 10px 0;
+  color: #9399bb;
+  font-size: 13px;
+}
+
+.mem-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(185, 175, 255, 0.1);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.mem-del {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(60, 70, 120, 0.5);
+  color: #d9d3ff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mem-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mem-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(150, 153, 255, 0.3);
+  border-radius: 12px;
+  outline: none;
+  background: rgba(21, 27, 47, 0.95);
+  color: white;
+  font-size: 16px;
+}
+
+.mem-add button {
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #9e91ff, #7160cc);
+  color: white;
+  font-size: 15px;
+  cursor: pointer;
+}
+
 @media (max-height: 500px) {
   .header {
     padding-top: 8px;
@@ -713,7 +827,7 @@ body {
       <button class="close" id="closeSettings" aria-label="Close settings">✕</button>
     </div>
 
-    <p class="hint">Language, voice and style apply on your next call. Volume changes right away. Saved on this phone.</p>
+    <p class="hint">Language, voice, style and mood apply on your next call (mood works right away in chat). Volume changes right away. Saved on this phone.</p>
 
     <label class="row">
       <span>Language</span>
@@ -735,6 +849,11 @@ body {
         <option value="clear">Clear and normal</option>
         <option value="playful">Playful</option>
       </select>
+    </label>
+
+    <label class="row">
+      <span>Mood</span>
+      <select id="setMood">${MOOD_OPTIONS}</select>
     </label>
 
     <label class="row col">
@@ -759,6 +878,23 @@ body {
       <span>Auto gain<small>Raises or lowers your mic level on its own.</small></span>
       <input type="checkbox" id="setGain">
     </label>
+
+    <div class="group-title">Memory</div>
+    <p class="hint">Luna picks up lasting things from your text chats, like your name, people and plans, and uses them in chats and calls. She doesn't save things from calls yet. Stored on this phone only.</p>
+
+    <label class="row">
+      <span>Let Luna remember<small>You can also say "remember this" in chat.</small></span>
+      <input type="checkbox" id="setMemory">
+    </label>
+
+    <div id="memList"></div>
+
+    <div class="mem-add">
+      <input id="memInput" type="text" placeholder="Add something for Luna to remember..." autocomplete="off" maxlength="200">
+      <button id="memAdd">Add</button>
+    </div>
+
+    <button class="reset" id="clearMemory">Clear all memories</button>
 
     <button class="reset" id="resetSettings">Reset to defaults</button>
   </div>
@@ -808,7 +944,9 @@ async function sendMessage() {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        history: history.slice(-20)
+        history: history.slice(-20),
+        mood: settings.mood,
+        memories: settings.memoryOn ? memories : []
       })
     });
 
@@ -828,6 +966,8 @@ async function sendMessage() {
         role: 'assistant',
         content: data.reply
       });
+
+      noteTurn(text);
     }
 
   } catch (error) {
@@ -867,7 +1007,9 @@ const DEFAULT_SETTINGS = {
   volume: 1.5,
   echo: true,
   noise: false,
-  gain: true
+  gain: true,
+  mood: 'default',
+  memoryOn: true
 };
 
 function loadSettings() {
@@ -905,7 +1047,151 @@ const setNoise = document.getElementById('setNoise');
 const setGain = document.getElementById('setGain');
 const resetBtn = document.getElementById('resetSettings');
 
+// ---------------------------------------------------------------
+// Memory (saved on this phone)
+// ---------------------------------------------------------------
+
+const memList = document.getElementById('memList');
+const memInput = document.getElementById('memInput');
+const memAdd = document.getElementById('memAdd');
+const clearMemoryBtn = document.getElementById('clearMemory');
+const setMood = document.getElementById('setMood');
+const setMemory = document.getElementById('setMemory');
+
+function loadMemories() {
+  try {
+    const raw = localStorage.getItem('luna-memory');
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) return list.map(String).slice(0, 40);
+    }
+  } catch (e) {}
+
+  return [];
+}
+
+function saveMemories() {
+  try {
+    localStorage.setItem('luna-memory', JSON.stringify(memories));
+  } catch (e) {}
+}
+
+let memories = loadMemories();
+let memoryBusy = false;
+let userTurns = 0;
+
+function renderMemories() {
+  memList.textContent = '';
+
+  if (!memories.length) {
+    const empty = document.createElement('div');
+    empty.className = 'mem-empty';
+    empty.textContent = 'Nothing saved yet.';
+    memList.appendChild(empty);
+    return;
+  }
+
+  memories.forEach(function(text, index) {
+    const row = document.createElement('div');
+    row.className = 'mem-item';
+
+    const label = document.createElement('span');
+    label.textContent = text;
+
+    const del = document.createElement('button');
+    del.className = 'mem-del';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'Forget this');
+
+    del.addEventListener('click', function() {
+      memories.splice(index, 1);
+      saveMemories();
+      renderMemories();
+    });
+
+    row.appendChild(label);
+    row.appendChild(del);
+    memList.appendChild(row);
+  });
+}
+
+// Asks the server to update the memory list from the recent chat.
+async function updateMemory() {
+  if (memoryBusy) return;
+  memoryBusy = true;
+
+  try {
+    const response = await fetch('/remember', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        history: history.slice(-12),
+        memories: memories
+      })
+    });
+
+    const data = await response.json();
+
+    if (response.ok && Array.isArray(data.memories)) {
+      memories = data.memories;
+      saveMemories();
+      renderMemories();
+    }
+  } catch (e) {
+    console.error('Memory update failed:', e);
+  }
+
+  memoryBusy = false;
+}
+
+// Called after every reply. Updates memory every few messages,
+// or right away when you say "remember".
+function noteTurn(text) {
+  userTurns++;
+
+  if (!settings.memoryOn) return;
+
+  if (userTurns % 4 === 0 || /remember|don'?t forget/i.test(text)) {
+    updateMemory();
+  }
+}
+
+function addManualMemory() {
+  const text = memInput.value.trim().slice(0, 200);
+
+  if (!text) return;
+
+  memories.push(text);
+  memories = memories.slice(-40);
+  saveMemories();
+  renderMemories();
+  memInput.value = '';
+}
+
+memAdd.addEventListener('click', addManualMemory);
+
+memInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    addManualMemory();
+  }
+});
+
+clearMemoryBtn.addEventListener('click', function() {
+  if (confirm('Make Luna forget everything she remembers about you?')) {
+    memories = [];
+    saveMemories();
+    renderMemories();
+  }
+});
+
 function showSettings() {
+  setMood.value = settings.mood;
+  setMemory.checked = !!settings.memoryOn;
+  renderMemories();
+
   setLanguage.value = settings.language;
   setVoice.value = settings.voice;
   setStyle.value = settings.style;
@@ -945,6 +1231,16 @@ setVoice.addEventListener('change', function() {
 
 setStyle.addEventListener('change', function() {
   settings.style = setStyle.value;
+  saveSettings();
+});
+
+setMood.addEventListener('change', function() {
+  settings.mood = setMood.value;
+  saveSettings();
+});
+
+setMemory.addEventListener('change', function() {
+  settings.memoryOn = setMemory.checked;
   saveSettings();
 });
 
@@ -1230,11 +1526,19 @@ async function startCall() {
   let ctx = null;
 
   try {
-    const tokenResponse = await fetch(
-      '/token?voice=' + encodeURIComponent(settings.voice) +
-      '&language=' + encodeURIComponent(settings.language) +
-      '&style=' + encodeURIComponent(settings.style)
-    );
+    const tokenResponse = await fetch('/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        voice: settings.voice,
+        language: settings.language,
+        style: settings.style,
+        mood: settings.mood,
+        memories: settings.memoryOn ? memories : []
+      })
+    });
     const tokenData = await tokenResponse.json();
 
     if (!tokenResponse.ok || !tokenData.token) {
@@ -1444,7 +1748,7 @@ const server = http.createServer(async (req, res) => {
 
   // Creates a short-lived token so the phone can talk to Gemini Live
   // directly without ever seeing your real API key.
-  if (req.method === 'GET' && pathname === '/token') {
+  if (req.method === 'POST' && pathname === '/token') {
 
     if (!API_KEY) {
       res.writeHead(500, {
@@ -1460,9 +1764,19 @@ const server = http.createServer(async (req, res) => {
       const now = Date.now();
 
       // Settings from the panel in the app. Anything unknown falls back to the defaults.
-      const requestedVoice = urlObj.searchParams.get('voice');
-      const requestedLanguage = urlObj.searchParams.get('language');
-      const requestedStyle = urlObj.searchParams.get('style');
+      let input = {};
+
+      try {
+        input = JSON.parse((await readBody(req)) || '{}');
+      } catch (e) {
+        input = {};
+      }
+
+      const requestedVoice = input.voice;
+      const requestedLanguage = input.language;
+      const requestedStyle = input.style;
+      const mood = Object.prototype.hasOwnProperty.call(MOODS, input.mood) ? input.mood : 'default';
+      const memories = cleanMemories(input.memories);
 
       const voice = VOICES.includes(requestedVoice) ? requestedVoice : LIVE_VOICE;
       const languageInfo =
@@ -1471,7 +1785,7 @@ const server = http.createServer(async (req, res) => {
         LANGUAGES[0];
       const language = languageInfo.code;
       const style = Object.prototype.hasOwnProperty.call(VOICE_STYLES, requestedStyle) ? requestedStyle : 'soft';
-      const voicePrompt = buildVoicePrompt(style, languageInfo.name);
+      const voicePrompt = buildVoicePrompt(style, languageInfo.name, mood, memories);
 
       // The voice, language and personality are baked into the token itself.
       // Before, only the model and AUDIO were in here, so the token's settings
@@ -1552,6 +1866,91 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Reads the recent chat and returns an updated list of things worth remembering.
+  if (req.method === 'POST' && pathname === '/remember') {
+
+    try {
+      if (!API_KEY) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Gemini API key is missing.' }));
+        return;
+      }
+
+      const data = JSON.parse((await readBody(req)) || '{}');
+      const current = cleanMemories(data.memories);
+      const recent = (Array.isArray(data.history) ? data.history : [])
+        .slice(-12)
+        .map(function(m) {
+          return (m.role === 'assistant' ? 'Luna' : 'User') + ': ' + String(m.content || '').slice(0, 600);
+        })
+        .join('\n');
+
+      const instruction =
+        'You keep a short memory list about a user for their personal AI friend, Luna.\n\n' +
+        'Current memory list (JSON):\n' + JSON.stringify(current) + '\n\n' +
+        'Recent conversation:\n' + recent + '\n\n' +
+        'Return the full updated memory list as JSON in exactly this shape: {"memories": ["...", "..."]}\n' +
+        'Rules:\n' +
+        '- Keep existing memories that are still true. Fix or remove ones the user contradicted.\n' +
+        '- Add new lasting facts the user shared about themselves: name, likes and dislikes, people in their life, plans, routines, goals, things they are going through.\n' +
+        '- Each memory is one short plain sentence, written about "the user" or by their name.\n' +
+        '- Do not save passwords, card or bank numbers, ID numbers, addresses, or other secrets.\n' +
+        '- Do not save small talk, one-off moods, or things Luna said.\n' +
+        '- No duplicates. Maximum 40 memories.\n' +
+        '- Write memories in English.';
+
+      const geminiResponse = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + API_KEY,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: instruction }] }],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 1500,
+              responseMimeType: 'application/json'
+            }
+          })
+        }
+      );
+
+      const result = await geminiResponse.json();
+
+      if (!geminiResponse.ok) {
+        console.error('Memory error:', result);
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Could not update memory.' }));
+        return;
+      }
+
+      let updated = current;
+
+      try {
+        const text = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = JSON.parse(text);
+        const cleaned = cleanMemories(parsed.memories);
+
+        // Never wipe everything because of one odd answer.
+        if (cleaned.length > 0 || current.length === 0) {
+          updated = cleaned;
+        }
+      } catch (e) {
+        console.error('Memory parse error:', e);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ memories: updated }));
+
+    } catch (error) {
+      console.error('Remember server error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong on Luna’s server.' }));
+    }
+
+    return;
+  }
+
   if (req.method === 'POST' && pathname === '/chat') {
 
     let body = '';
@@ -1565,6 +1964,8 @@ const server = http.createServer(async (req, res) => {
       try {
         const data = JSON.parse(body);
         const history = data.history || [];
+        const chatMood = Object.prototype.hasOwnProperty.call(MOODS, data.mood) ? data.mood : 'default';
+        const chatMemories = cleanMemories(data.memories);
 
         if (!API_KEY) {
           res.writeHead(500, {
@@ -1593,7 +1994,7 @@ const server = http.createServer(async (req, res) => {
             body: JSON.stringify({
               systemInstruction: {
                 parts: [{
-                  text: SYSTEM_PROMPT
+                  text: SYSTEM_PROMPT + moodLine(chatMood) + memoryBlock(chatMemories)
                 }]
               },
               contents,
