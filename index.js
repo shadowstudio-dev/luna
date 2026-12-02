@@ -5,8 +5,9 @@ const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.GEMINI_API_KEY;
 
 // Voice call settings. You can change these in Fadehost variables without editing code.
+// NOTE: if you already set LIVE_VOICE in Fadehost variables, that value wins over the default below.
 const LIVE_MODEL = process.env.LIVE_MODEL || 'gemini-3.8-live';
-const LIVE_VOICE = process.env.LIVE_VOICE || 'Aoede';
+const LIVE_VOICE = process.env.LIVE_VOICE || 'Sulafat';
 
 const SYSTEM_PROMPT = `
 You are Luna, a personal AI companion.
@@ -49,10 +50,19 @@ Luna: Mmm, the late-night brain strikes again. Come on, tell me what it's chewin
 
 const VOICE_PROMPT = SYSTEM_PROMPT + `
 
-You are now on a live voice call with the user.
-Talk the way a close friend does on a late-night phone call: relaxed, warm, and a little breathy.
-Keep each turn short, one or two sentences, and let the user talk.
+You are now on a live voice call with the user, like a late-night phone call with someone close to you.
+
+How you sound:
+Speak softly and slowly, in a low, warm, relaxed voice, a little breathy and intimate, like you're talking with your head on a pillow.
+Never sound like an assistant, a presenter, or customer service. No cheerful announcer energy, and never say things like "How can I help you today" or "Is there anything else".
+Let your voice rise and fall naturally. Add small human sounds: soft laughs, "mm", "hmm", little sighs, "oh wow", and short natural pauses.
+Keep each turn short, one or two sentences, and leave space for the user to talk. Don't rush to fill silence.
 Never read out emojis, symbols, or stage directions. Just speak.
+
+Language:
+Always speak English unless the user clearly speaks another language first.
+Never switch to Japanese or any other language on your own, even if the audio is quiet, noisy, or unclear.
+If you can't understand something, softly say so in English and ask them to say it again.
 `;
 
 
@@ -610,6 +620,56 @@ const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativ
 
 let call = null;
 
+// The mic stream is kept between calls so the permission popup
+// doesn't show up again every time you start a call.
+let micStream = null;
+
+async function getMic() {
+  if (micStream && micStream.getAudioTracks().some(function(track) {
+    return track.readyState === 'live';
+  })) {
+    micStream.getAudioTracks().forEach(function(track) {
+      track.enabled = true;
+    });
+    return micStream;
+  }
+
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
+    }
+  });
+
+  return micStream;
+}
+
+function muteMic() {
+  if (!micStream) return;
+
+  micStream.getAudioTracks().forEach(function(track) {
+    track.enabled = false;
+  });
+}
+
+function releaseMic() {
+  if (!micStream) return;
+
+  micStream.getTracks().forEach(function(track) {
+    track.stop();
+  });
+
+  micStream = null;
+}
+
+// Fully release the mic if the app goes to the background and no call is running.
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden && !call) {
+    releaseMic();
+  }
+});
+
 function setCallUI(live, label) {
   statusText.textContent = label;
 
@@ -754,11 +814,9 @@ function endCall(message) {
     current.source.disconnect();
   } catch (e) {}
 
-  try {
-    current.stream.getTracks().forEach(function(track) {
-      track.stop();
-    });
-  } catch (e) {}
+  // Mute the mic instead of stopping it, so the next call
+  // doesn't need a new permission popup.
+  muteMic();
 
   try {
     current.sources.forEach(function(source) {
@@ -797,13 +855,7 @@ async function startCall() {
       throw new Error(tokenData.error || 'Could not start a call.');
     }
 
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
-      }
-    });
+    stream = await getMic();
 
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     ctx = new AudioCtx();
@@ -895,10 +947,12 @@ async function startCall() {
   } catch (error) {
     console.error('Call error:', error);
 
+    // If the mic itself failed, clear it so the next try asks again.
+    // Otherwise just mute it and keep the permission.
     if (stream) {
-      stream.getTracks().forEach(function(track) {
-        track.stop();
-      });
+      muteMic();
+    } else {
+      releaseMic();
     }
 
     if (ctx) {
