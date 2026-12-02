@@ -1,4 +1,5 @@
 const http = require('http');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.GEMINI_API_KEY;
@@ -54,6 +55,127 @@ Keep each turn short, one or two sentences, and let the user talk.
 Never read out emojis, symbols, or stage directions. Just speak.
 `;
 
+
+// ---------------------------------------------------------------
+// App icon: a purple crescent moon, drawn by the server as a PNG
+// so iPhone shows it on the home screen. No image file needed.
+// ---------------------------------------------------------------
+
+function makeCrc() {
+  const table = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return function(buf) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+      crc = table[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+}
+
+const crc32 = makeCrc();
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+function makeIcon(size) {
+  const raw = Buffer.alloc(size * (size * 3 + 1));
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Crescent = a big circle with a second circle cut out of it
+  const moonR = size * 0.30;
+  const cutR = size * 0.25;
+  const cutX = cx + size * 0.12;
+  const cutY = cy - size * 0.07;
+
+  let offset = 0;
+
+  for (let y = 0; y < size; y++) {
+    raw[offset++] = 0;
+
+    for (let x = 0; x < size; x++) {
+      const t = y / size;
+
+      // Dark night background with a soft purple glow near the top
+      let r = 8 + 10 * (1 - t);
+      let g = 11 + 14 * (1 - t);
+      let b = 24 + 40 * (1 - t);
+
+      const gd = Math.hypot(x - cx, y - size * 0.15) / size;
+      const glow = Math.max(0, 0.55 - gd) * 0.9;
+      r += 60 * glow;
+      g += 48 * glow;
+      b += 110 * glow;
+
+      // Moon, with a light edge so it looks smooth
+      const dMoon = Math.hypot(x - cx, y - cy);
+      const dCut = Math.hypot(x - cutX, y - cutY);
+
+      const inMoon = Math.min(1, Math.max(0, moonR - dMoon + 0.5));
+      const inCut = Math.min(1, Math.max(0, cutR - dCut + 0.5));
+      const cover = inMoon * (1 - inCut);
+
+      if (cover > 0) {
+        const shade = (x - (cx - moonR)) / (moonR * 2);
+        const mr = 205 - 40 * shade;
+        const mg = 190 - 50 * shade;
+        const mb = 255 - 25 * shade;
+        r = r * (1 - cover) + mr * cover;
+        g = g * (1 - cover) + mg * cover;
+        b = b * (1 - cover) + mb * cover;
+      }
+
+      raw[offset++] = Math.min(255, Math.round(r));
+      raw[offset++] = Math.min(255, Math.round(g));
+      raw[offset++] = Math.min(255, Math.round(b));
+    }
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8;
+  header[9] = 2;
+  header[10] = 0;
+  header[11] = 0;
+  header[12] = 0;
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+const ICON_180 = makeIcon(180);
+const ICON_512 = makeIcon(512);
+
+const MANIFEST = JSON.stringify({
+  name: 'Luna',
+  short_name: 'Luna',
+  start_url: '/',
+  display: 'standalone',
+  background_color: '#080b16',
+  theme_color: '#101426',
+  icons: [
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }
+  ]
+});
+
 const PAGE = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -61,6 +183,12 @@ const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <meta name="theme-color" content="#101426">
 <title>Luna 🌙</title>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-512.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Luna">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 <style>
 * {
@@ -818,6 +946,32 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'text/html; charset=utf-8'
     });
     res.end(PAGE);
+    return;
+  }
+
+  if (req.method === 'GET' && (req.url === '/apple-touch-icon.png' || req.url === '/apple-touch-icon-precomposed.png')) {
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=86400'
+    });
+    res.end(ICON_180);
+    return;
+  }
+
+  if (req.method === 'GET' && req.url === '/icon-512.png') {
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=86400'
+    });
+    res.end(ICON_512);
+    return;
+  }
+
+  if (req.method === 'GET' && req.url === '/manifest.json') {
+    res.writeHead(200, {
+      'Content-Type': 'application/manifest+json'
+    });
+    res.end(MANIFEST);
     return;
   }
 
