@@ -8,6 +8,7 @@ const API_KEY = process.env.GEMINI_API_KEY;
 // NOTE: if you already set LIVE_VOICE in Fadehost variables, that value wins over the default below.
 const LIVE_MODEL = process.env.LIVE_MODEL || 'gemini-3.8-live';
 const LIVE_VOICE = process.env.LIVE_VOICE || 'Sulafat';
+const LIVE_LANGUAGE = process.env.LIVE_LANGUAGE || 'en-US';
 
 const SYSTEM_PROMPT = `
 You are Luna, a personal AI companion.
@@ -60,8 +61,8 @@ Keep each turn short, one or two sentences, and leave space for the user to talk
 Never read out emojis, symbols, or stage directions. Just speak.
 
 Language:
-Always speak English unless the user clearly speaks another language first.
-Never switch to Japanese or any other language on your own, even if the audio is quiet, noisy, or unclear.
+Your default language is English. Always speak English unless the user clearly speaks another language first.
+Never speak French, Japanese, or any other language on your own, even if the audio is quiet, noisy, or unclear.
 If you can't understand something, softly say so in English and ask them to say it again.
 `;
 
@@ -902,7 +903,9 @@ async function startCall() {
           model: 'models/' + tokenData.model,
           generationConfig: {
             responseModalities: ['AUDIO'],
+            temperature: 0.9,
             speechConfig: {
+              languageCode: tokenData.language,
               voiceConfig: {
                 prebuiltVoiceConfig: {
                   voiceName: tokenData.voice
@@ -1058,6 +1061,10 @@ const server = http.createServer(async (req, res) => {
     try {
       const now = Date.now();
 
+      // The voice, language and personality are baked into the token itself.
+      // Before, only the model and AUDIO were in here, so the token's settings
+      // could win over what the phone sent, and Luna fell back to the default
+      // voice and guessed the language on her own.
       const tokenResponse = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
         {
@@ -1073,7 +1080,21 @@ const server = http.createServer(async (req, res) => {
             bidiGenerateContentSetup: {
               model: 'models/' + LIVE_MODEL,
               generationConfig: {
-                responseModalities: ['AUDIO']
+                responseModalities: ['AUDIO'],
+                temperature: 0.9,
+                speechConfig: {
+                  languageCode: LIVE_LANGUAGE,
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: LIVE_VOICE
+                    }
+                  }
+                }
+              },
+              systemInstruction: {
+                parts: [{
+                  text: VOICE_PROMPT
+                }]
               }
             }
           })
@@ -1101,6 +1122,7 @@ const server = http.createServer(async (req, res) => {
         token: tokenResult.name,
         model: LIVE_MODEL,
         voice: LIVE_VOICE,
+        language: LIVE_LANGUAGE,
         prompt: VOICE_PROMPT
       }));
 
