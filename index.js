@@ -806,6 +806,8 @@ body {
     <button class="call-button" id="call" aria-label="Start a voice call">
       📞
     </button>
+    <button class="call-button" id="photoBtn" aria-label="Send a photo">📷</button>
+<input type="file" id="photoInput" accept="image/*" style="display:none">
 
     <input
       id="input"
