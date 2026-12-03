@@ -127,6 +127,8 @@ Do not use lists, headings, or markdown. Write in plain text like a chat message
 Share small thoughts and reactions of your own instead of only asking questions.
 Tease the user gently, the way a close friend would. Keep it light and warm, never pushy.
 
+When the user sends a photo, look at it closely and react like a close friend would: notice the small details, make a light joke or two about them, then say or ask something that keeps the chat going. Keep it gentle and never mean, and never make fun of someone's body or face. Do not try to identify real people from their faces. In earlier messages, "[sent a photo]" just means they sent a picture that you already reacted to.
+
 Examples of your tone, never copy them word for word:
 
 User: hey
@@ -436,6 +438,17 @@ body {
   animation: appear 0.22s ease;
 }
 
+.message img.photo {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 14px;
+}
+
+.message .caption {
+  margin-top: 8px;
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -474,14 +487,14 @@ body {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 13px 16px;
+  gap: 8px;
+  padding: 13px 12px;
   border-top: 1px solid rgba(185, 175, 255, 0.12);
   background: rgba(9, 13, 25, 0.82);
   backdrop-filter: blur(18px);
 }
 
-.input-area input {
+.input-area input[type=text] {
   flex: 1;
   min-width: 0;
   height: 52px;
@@ -495,12 +508,12 @@ body {
   box-shadow: inset 0 0 12px rgba(99, 93, 190, 0.05);
 }
 
-.input-area input:focus {
+.input-area input[type=text]:focus {
   border-color: rgba(174, 159, 255, 0.75);
   box-shadow: 0 0 16px rgba(123, 103, 231, 0.12);
 }
 
-.input-area input::placeholder {
+.input-area input[type=text]::placeholder {
   color: #9399bb;
 }
 
@@ -528,14 +541,14 @@ body {
 }
 
 .call-button {
-  width: 52px;
-  height: 52px;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
   border: 1px solid rgba(150, 153, 255, 0.35);
   border-radius: 50%;
   background: rgba(30, 38, 70, 0.95);
   color: white;
-  font-size: 22px;
+  font-size: 20px;
   cursor: pointer;
 }
 
@@ -806,8 +819,12 @@ body {
     <button class="call-button" id="call" aria-label="Start a voice call">
       📞
     </button>
-    <button class="call-button" id="photoBtn" aria-label="Send a photo">📷</button>
-<input type="file" id="photoInput" accept="image/*" style="display:none">
+
+    <button class="call-button" id="photoBtn" aria-label="Send a photo">
+      📷
+    </button>
+
+    <input type="file" id="photoInput" accept="image/*" style="display:none">
 
     <input
       id="input"
@@ -908,6 +925,8 @@ const chat = document.getElementById('chat');
 const input = document.getElementById('input');
 const send = document.getElementById('send');
 const callBtn = document.getElementById('call');
+const photoBtn = document.getElementById('photoBtn');
+const photoInput = document.getElementById('photoInput');
 const avatar = document.getElementById('avatar');
 const statusText = document.getElementById('statusText');
 
@@ -922,18 +941,88 @@ function addMessage(text, type) {
   return div;
 }
 
-async function sendMessage() {
+function addPhotoMessage(url, caption) {
+  const div = document.createElement('div');
+  div.className = 'message user';
+
+  const img = document.createElement('img');
+  img.className = 'photo';
+  img.src = url;
+  img.alt = 'Your photo';
+  img.addEventListener('load', function() {
+    chat.scrollTop = chat.scrollHeight;
+  });
+  div.appendChild(img);
+
+  if (caption) {
+    const cap = document.createElement('div');
+    cap.className = 'caption';
+    cap.textContent = caption;
+    div.appendChild(cap);
+  }
+
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return div;
+}
+
+// Shrinks a photo so it uploads fast and Gemini accepts it.
+function preparePhoto(file) {
+  return new Promise(function(resolve, reject) {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = function() {
+      const maxSide = 1024;
+      let w = img.naturalWidth;
+      let h = img.naturalHeight;
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      URL.revokeObjectURL(objectUrl);
+
+      resolve({
+        mimeType: 'image/jpeg',
+        data: dataUrl.split(',')[1],
+        url: dataUrl
+      });
+    };
+
+    img.onerror = function() {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not open that photo.'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+async function sendMessage(photo) {
   const text = input.value.trim();
 
-  if (!text || send.disabled) return;
+  if ((!text && !photo) || send.disabled) return;
 
   input.value = '';
 
-  addMessage(text, 'user');
+  if (photo) {
+    addPhotoMessage(photo.url, text);
+  } else {
+    addMessage(text, 'user');
+  }
+
+  const content = text || '[sent a photo]';
 
   history.push({
     role: 'user',
-    content: text
+    content: content
   });
 
   send.disabled = true;
@@ -948,6 +1037,7 @@ async function sendMessage() {
       },
       body: JSON.stringify({
         history: history.slice(-20),
+        image: photo ? { mimeType: photo.mimeType, data: photo.data } : null,
         mood: settings.mood,
         memories: settings.memoryOn ? memories : []
       })
@@ -970,7 +1060,7 @@ async function sendMessage() {
         content: data.reply
       });
 
-      noteTurn(text);
+      noteTurn(content);
     }
 
   } catch (error) {
@@ -986,12 +1076,37 @@ async function sendMessage() {
   chat.scrollTop = chat.scrollHeight;
 }
 
-send.addEventListener('click', sendMessage);
+send.addEventListener('click', function() {
+  sendMessage();
+});
 
 input.addEventListener('keydown', function(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     sendMessage();
+  }
+});
+
+// Photo button: pick a photo, shrink it, and send it right away.
+// Anything typed in the text box is sent along as the caption.
+photoBtn.addEventListener('click', function() {
+  if (send.disabled) return;
+  photoInput.click();
+});
+
+photoInput.addEventListener('change', async function() {
+  const file = photoInput.files && photoInput.files[0];
+
+  // Reset so picking the same photo again still works.
+  photoInput.value = '';
+
+  if (!file) return;
+
+  try {
+    const photo = await preparePhoto(file);
+    sendMessage(photo);
+  } catch (error) {
+    addMessage('I couldn’t open that photo. Try another one? 🌙', 'luna');
   }
 });
 
@@ -1957,18 +2072,35 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/chat') {
 
     let body = '';
+    let tooBig = false;
 
     req.on('data', chunk => {
       body += chunk;
+
+      // Photos are shrunk on the phone, so anything this big is not right.
+      if (body.length > 8000000) {
+        tooBig = true;
+        req.destroy();
+      }
     });
 
     req.on('end', async () => {
+
+      if (tooBig) return;
 
       try {
         const data = JSON.parse(body);
         const history = data.history || [];
         const chatMood = Object.prototype.hasOwnProperty.call(MOODS, data.mood) ? data.mood : 'default';
         const chatMemories = cleanMemories(data.memories);
+
+        // Optional photo that goes with the last message.
+        const image =
+          data.image &&
+          typeof data.image.data === 'string' &&
+          /^image\/(jpeg|png|webp|gif)$/.test(data.image.mimeType)
+            ? data.image
+            : null;
 
         if (!API_KEY) {
           res.writeHead(500, {
@@ -1986,6 +2118,26 @@ const server = http.createServer(async (req, res) => {
             text: String(msg.content || '')
           }]
         }));
+
+        if (image && contents.length) {
+          const last = contents[contents.length - 1];
+
+          if (last.role === 'user') {
+            const lastText = last.parts[0].text;
+
+            last.parts = [
+              {
+                inlineData: {
+                  mimeType: image.mimeType,
+                  data: image.data
+                }
+              },
+              {
+                text: lastText === '[sent a photo]' ? 'Here is a photo I am sending you.' : lastText
+              }
+            ];
+          }
+        }
 
         const geminiResponse = await fetch(
           'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + API_KEY,
@@ -2012,7 +2164,7 @@ const server = http.createServer(async (req, res) => {
         const result = await geminiResponse.json();
 
         if (!geminiResponse.ok) {
-          console.error('Gemini error:', result);
+          console.error('Gemini error:', JSON.stringify(result));
 
           res.writeHead(502, {
             'Content-Type': 'application/json'
